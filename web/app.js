@@ -185,8 +185,15 @@ function startRec() {
       if (r.isFinal) { final = true; for (let j = 1; j < r.length; j++) alts.push(r[j].transcript); }
     }
     text = text.trim();
-    if (!text || isEcho(text)) return;                       // the mic heard an agent, not the host
-    if (busy() && words(text).length >= 2) interrupt();     // host talks over an agent: they stop
+    if (!text) return;
+    // Voice-mode turn-taking: while the team talks, the mic only listens for "wait" / "stop".
+    // Everything else it hears then (the agents' own voices, people nearby) is ignored.
+    if (teamBusy()) {
+      if (STOP_WORDS.test(text)) { interrupt(); setStatus("Go ahead, I'm listening"); restartRec(); }
+      return;
+    }
+    if (Date.now() < quietUntil || isEcho(text)) return;   // tail of an agent's voice
+    if (final && e.results[e.results.length - 1][0].confidence > 0 && e.results[e.results.length - 1][0].confidence < 0.4) return; // faint background voice
     showCaption('host', text.split(/\s+/), Infinity);
     if (final) {
       hideCaption(600);
@@ -201,6 +208,28 @@ function startRec() {
 // ---------- interruptions ----------
 const words = (t) => t.toLowerCase().match(/[a-z0-9']+/g) || [];
 const busy = () => speaking > 0 || turnAbort !== null;
+// The team has the floor: a reply is queued, being written, or being spoken.
+let pendingTurns = 0, quietUntil = 0;
+const teamBusy = () => busy() || pendingTurns > 0 || Object.values(pendingByAgent).some((n) => n > 0);
+const STOP_WORDS = /^\W*(wait|stop|hold on|hang on|one sec(ond)?|sorry|excuse me|ok(ay)? stop|pause)\b/i;
+const restartRec = () => { try { rec?.abort(); } catch {} }; // drop audio heard so far; onend restarts it
+
+// Watch who has the floor: show it, and flush the mic when it changes hands.
+let floorWasTeam = false;
+setInterval(() => {
+  if (!joined) return;
+  const team = teamBusy();
+  if (team === floorWasTeam) return;
+  floorWasTeam = team;
+  document.body.classList.toggle('team-talking', team);
+  if (team) setStatus('Team is talking · say "wait" or press Space to interrupt');
+  else { quietUntil = Date.now() + 700; restartRec(); setStatus('Listening…'); }
+}, 150);
+document.addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' || /input|textarea/i.test(document.activeElement?.tagName) || !joined) return;
+  e.preventDefault();
+  if (teamBusy()) { interrupt(); setStatus("Go ahead, I'm listening"); restartRec(); }
+});
 // True when the mic picked up an agent's own voice from the speakers.
 // Only checked while an agent is talking or just finished; common words don't count,
 // so the host repeating an agent's phrase ("reply to the brand deal") is still heard.
@@ -213,7 +242,7 @@ function isEcho(text) {
   return w.filter((x) => pool.has(x)).length / w.length >= 0.8;
 }
 function interrupt() {
-  if (!busy()) return;
+  if (!teamBusy()) return;
   epoch++;
   turnAbort?.abort(); turnAbort = null;
   speechSynthesis.cancel();
@@ -234,7 +263,8 @@ function hostSaid(text) {
 
 // "Let's start the standup" / "Morning team": each agent gives an update in turn, Strategist wraps up.
 const isStandupStart = (t) => /\b(start|begin|kick off|let'?s (start|begin|do))\b.{0,25}\b(stand ?-?up|meeting|updates?|call)\b/i.test(t)
-  || /^(good )?morning,? (team|everyone|guys|all)\b/i.test(t);
+  // "Good morning team", "Hey, good morning everyone!", or just "Good morning" (unless it names an agent).
+  || (/\bmorning\b/i.test(t) && (/\b(team|teams|tim|teem|everyone|everybody|guys|all|folks)\b/i.test(t) || /^\W*(hi|hello|hey)?\W*(good\s+)?morning\W*$/i.test(t)) && !detectName(t));
 function startStandup(text) {
   say(NAMES.host, text);
   for (const k of STANDUP_ORDER) {
@@ -256,6 +286,7 @@ function queueTurn(text, opts = {}) {
   const prior = history.slice();
   if (!quiet) say(NAMES.host, text);
   const myEpoch = epoch;
+  pendingTurns++;
   turnChain = turnChain.then(() => {
     if (cancelable && myEpoch !== epoch) return;  // host cut in: drop the rest of the standup / hand-off
     tile(agent).classList.add('thinking');
@@ -263,7 +294,7 @@ function queueTurn(text, opts = {}) {
   }).catch((e) => {
     if (e.name === 'AbortError') return;
     console.error('turn failed', e); setStatus('connection problem');
-  });
+  }).finally(() => { pendingTurns--; });
   if (!cancelable) tile(agent).classList.add('thinking');
 }
 

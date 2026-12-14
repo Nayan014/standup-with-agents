@@ -89,3 +89,6 @@ header{display:flex;align-items:center;gap:10px;padding:12px 14px}
 #joinBtn{background:var(--clay);color:#fff;border:0;border-radius:12px;padding:12px 30px;font-size:16px;font-weight:500}
 #joinBtn:hover{background:var(--clay-deep)}
 #joinBtn:disabled{opacity:.45;cursor:wait}
+/* voice-mode turn-taking: mic dims while the team has the floor */
+body.team-talking #mic{opacity:.45}
+body:not(.team-talking) #status{color:var(--clay)}

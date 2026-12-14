@@ -138,7 +138,7 @@ Talk the way you would to coworkers.
 
 | You say | What happens |
 |---|---|
-| *"Let's start the standup"* or *"Morning team"* | Each agent gives a quick update. The Strategist wraps up with today's plan. |
+| *"Good morning team"* or *"Let's start the standup"* | Each agent gives a quick update. The Strategist wraps up with today's plan. |
 | *"Email, what's the update?"* | Email gives you the inbox headline. |
 | *"Tell them I'm interested, ask for the budget"* | Email confirms and drafts the reply. You were already talking to Email, so you don't need to say its name. |
 | *"Researcher, what's trending?"* | You hear today's 3 topics. |
@@ -148,7 +148,8 @@ Talk the way you would to coworkers.
 **Conversation rules**
 
 - **Say a name** to talk to an agent. If you don't, the agent you were just talking to answers.
-- **Interrupt** whenever you like. The agent stops and listens.
+- **Take turns, like Claude's voice mode.** While the team is talking, the mic ignores what it hears, including the agents' own voices and people nearby. When they finish, the status says **Listening…** and it's your turn.
+- **Interrupt** by saying *"wait"* or *"stop"*, or by pressing **Space**. The agent stops and listens.
 - **Type** in the box under the call if you prefer.
 - **Scripts arrive quietly.** A notification and a dot on the Editor tile appear when a script is ready. Tap either to read it.
 
