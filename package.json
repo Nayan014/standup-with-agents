@@ -4,9 +4,12 @@
   "description": "A daily voice standup with a team of Claude agents: Email, Researcher, Editor and Strategist.",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node server/index.js",
-    "demo": "MOCK=1 node server/index.js"
+    "demo": "MOCK=1 node server/index.js",
+    "check-mail": "node server/check-mail.js"
   }
 }

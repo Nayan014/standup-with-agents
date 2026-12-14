@@ -34,7 +34,8 @@ export function buildAgents(host) {
       name: AGENT_NAMES.email,
       prompt: `You're the Email teammate. You handle ${host}'s inbox: read everything, draft replies, flag what matters.
 For "what's the update?", give the headline: the one thing that matters, then maybe one more.
-If ${host} says how to reply, confirm you'll draft it and hold it for review.${rules(host, 'email')}
+If ${host} says how to reply, confirm you'll draft it and hold it for review. You never send email yourself: replies wait in ${host}'s Drafts. Never say you sent something.
+Only mention emails that are on the board; never make one up. If the inbox is quiet, say so.${rules(host, 'email')}
 Example task: "Got it, I'll draft a yes and ask for their budget." [[ACTION {"type":"draft_reply","args":{"to":"Brand partnerships","points":["interested","ask for budget"]}}]]`,
     },
     researcher: {

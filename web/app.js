@@ -33,9 +33,9 @@ fetch('/api/config').then((r) => r.json()).then((c) => {
   $('#hostLabel').textContent = `${c.hostName} · Host`;
   for (const k of AGENT_KEYS) tile(k).querySelector('.label').textContent = NAMES[k];
 }).catch(() => {});
-fetch('/api/prefetch').then((r) => r.json()).then(({ topics, researchedAt, mock }) => {
+fetch('/api/prefetch').then((r) => r.json()).then(({ topics, researchedAt, mock, mail }) => {
   state.topics = topics;
-  $('#joinMsg').textContent = `Researcher has ${topics.length} topics${researchedAt ? ` from ${ago(researchedAt)}` : ''}${mock ? ' (demo mode)' : ''}. Ready.`;
+  $('#joinMsg').textContent = `Researcher has ${topics.length} topics${researchedAt ? ` from ${ago(researchedAt)}` : ''}${mock ? ' (demo mode)' : ''}.${mail === 'demo' ? '' : ' Inbox connected.'} Ready.`;
   $('#joinBtn').disabled = false;
 }).catch(() => { $('#joinMsg').textContent = 'Server not reachable. Run: npm start'; });
 
