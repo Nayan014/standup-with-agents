@@ -54,8 +54,8 @@ export const MOCK_TOPICS = [
 export function mockReply(agent, board) {
   const t = board.topics;
   switch (agent) {
-    case 'email': return 'Morning! Big one is a brand deal for an AI tools campaign, they want an answer this week.';
-    case 'researcher': return `Yeah, three good ones today: ${t[0]?.title}, ${t[1]?.title}, and ${t[2]?.title}. Which one grabs you?`;
+    case 'email': return "You've got four new ones. Only the brand deal matters, and I've already drafted a reply for your OK.";
+    case 'researcher': return `Three good ones today: ${t[0]?.title}, ${t[1]?.title}, and ${t[2]?.title}. Which one grabs you?`;
     case 'editor': return board.chosen ? `Still on the ${board.chosen.title} script, I'll ping you when it's done.` : 'Pick a topic and I will get writing after the call.';
     default: return board.chosen ? `Post ${board.chosen.title} tonight, then answer the brand deal.` : 'Pick a topic first, then we plan around it.';
   }
