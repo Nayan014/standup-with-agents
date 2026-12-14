@@ -1,5 +1,5 @@
 {
-  "name": "ai-standup",
+  "name": "standup-with-agents",
   "version": "1.0.0",
   "description": "A daily voice standup with a team of Claude agents: Email, Researcher, Editor and Strategist.",
   "private": true,
@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node server/index.js",
-    "demo": "MOCK=1 node server/index.js",
+    "demo": "node server/index.js --demo",
     "check-mail": "node server/check-mail.js"
   }
 }

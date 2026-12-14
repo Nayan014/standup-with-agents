@@ -160,12 +160,38 @@ function tagFilter(emit) {
   };
 }
 
+// ---- Words the captions should spell right: your list, names, and what's on the board today ----
+const COMMON_WORDS = new Set('the a an and or but of to in on for with what why how when this that just your you its it is are was new one two three week day today ai'.split(' '));
+function vocabulary() {
+  const words = new Set([...config.vocabulary, HOST, ...Object.values(AGENTS).map((a) => a.name)]);
+  const b = board.data;
+  // Real names from today's topics and inbox ("Wall Street", "Nasdaq-100", "Priya"): words capitalized
+  // in the middle of a normal sentence (topic hooks), and sender names. Title-case titles would
+  // capitalize every word, so they're not used.
+  const sentences = [...b.topics.map((t) => t.hook), ...b.inbox.map((m) => m.subject)].filter(Boolean).join('. ');
+  for (const m of sentences.matchAll(/(?<=[a-z0-9,;:]\s)([A-Z][\w-]*(?:'s)?(?:\s+[A-Z][\w-]*)*)/g)) {
+    const phrase = m[1].replace(/'s\b/g, '');
+    if (phrase.length >= 3 && !COMMON_WORDS.has(phrase.toLowerCase())) words.add(phrase);
+  }
+  for (const m of b.inbox) for (const p of (m.from || '').split(/\s+/)) if (p.length >= 3 && /^[A-Z]/.test(p) && !COMMON_WORDS.has(p.toLowerCase())) words.add(p);
+  // strong: your list, names and multi-word names, also matched when they sound alike ("and tropic").
+  // The rest (single words from today's topics) only get their spelling and capitals fixed.
+  const strong = new Set([...config.vocabulary, HOST, ...Object.values(AGENTS).map((a) => a.name), ...[...words].filter((w) => /\s/.test(w))]);
+  const all = [...words].slice(0, 300);
+  return { words: all, strong: all.filter((w) => strong.has(w)) };
+}
+
 // ---- Turn rules that need no model ----
 const NUM = { one: 1, first: 1, '1': 1, two: 2, second: 2, '2': 2, three: 3, third: 3, '3': 3 };
 const detectPick = (t) => {
-  const m = t.toLowerCase().match(/(?:go with|pick|choose|take|let'?s do|let'?s go with|number|option|topic|do)\s+(?:the\s+)?(one|two|three|first|second|third|1|2|3)\b/);
+  const l = t.toLowerCase();
+  const m = l.match(/(?:go with|pick|choose|take|send|let'?s do|let'?s go with|number|option|topic|do)\s+(?:the\s+)?(one|two|three|first|second|third|1|2|3)\b/)
+    || l.match(/\b(first|second|third)\s+(?:one|topic|idea)\b/);
   return m ? NUM[m[1]] : null;
 };
+// "Send it to the editor" once a topic is already picked.
+const asksToSend = (t) => /\b(send|sent|pass|hand|give|forward|share)\b.*\b(editor|it over|over)\b/i.test(t);
+const any = (a) => a[Math.floor(Math.random() * a.length)];
 const MAX_HANDOFFS = 2; // agent-to-agent questions in a row, so they never loop
 
 // Streams NDJSON: {agent}, then {delta} chunks, then {done, actions, handoff?, job?}.
@@ -175,13 +201,31 @@ async function handleTurn(body, out) {
   const b = board.data;
 
   if (from === 'host') {
-    const pick = b.topics.length ? detectPick(text) : null;
-    if (pick && b.topics[pick - 1]) {
-      const topic = b.topics[pick - 1];
+    // Topic picked (or "send it to the editor"): the research is already done, so the
+    // Researcher just sends it, the Editor confirms and writes the script after the call.
+    const forOthers = /\b(e-?mail|strategist)\b/i.test(text); // "Email, send two replies" isn't a topic pick
+    const pick = b.topics.length && !forOthers ? detectPick(text) : null;
+    const sendAsk = !forOthers && asksToSend(text);
+    // Already with the Editor: just confirm, don't start over.
+    const samePick = pick && b.topics[pick - 1]?.title === b.chosen?.title;
+    if ((!pick && sendAsk || samePick) && b.chosen && b.script?.topic === b.chosen.title) {
+      out({ agent: 'researcher' }); out({ delta: any(['Already sent.', 'Yep, sent it earlier.', 'The Editor has it.']) });
+      out({ agent: 'editor' }); out({ delta: b.script.status === 'ready' ? any(['Yep, and it\'s done.', 'Got it, script\'s ready.']) : any(['Received, already on it.', 'Yep, received. Working on it.']) });
+      return out({ done: true, actions: [] });
+    }
+    // Asked to send before picking one.
+    if (!pick && sendAsk && !b.chosen && b.topics.length) {
+      out({ agent: 'researcher' }); out({ delta: any(['Sure, which one? One, two or three?', 'Happy to. Which one?']) });
+      return out({ done: true, actions: [] });
+    }
+    const topic = pick ? b.topics[pick - 1] : sendAsk && b.chosen ? b.chosen : null;
+    if (topic) {
       board.update((d) => { d.chosen = topic; });
-      const said = `Nice, ${topic.title} it is. I'll work on the script today and ping you when it's done.`;
-      out({ agent: 'editor' }); out({ delta: said });
-      const action = applyAction('editor', { type: 'write_script', args: { topic: topic.title } }, said);
+      const sent = any(['Done, sent it to the Editor.', 'Sent! It\'s with the Editor now.', 'On its way to the Editor.', 'Sent it over.']);
+      const got = any(['Received, working on it.', 'Received. On it.', 'Received, I\'ll ping you when it\'s ready.', 'Received, starting now.']);
+      out({ agent: 'researcher' }); out({ delta: sent });
+      out({ agent: 'editor' }); out({ delta: got });
+      const action = applyAction('editor', { type: 'write_script', args: { topic: topic.title } }, got);
       return out({ done: true, actions: [action], job: { topic: topic.title } });
     }
     if (b.script?.status === 'ready' && /(shorter|longer|rewrite|change|punchier|revise|redo)/i.test(text) && /(editor|script|make it|it )/i.test(text)) {
@@ -238,7 +282,8 @@ const send = (res, code, obj) => { res.writeHead(code, { 'content-type': 'applic
 http.createServer(async (req, res) => {
   const url = req.url.split('?')[0];
   try {
-    if (url === '/api/config') return send(res, 200, { hostName: HOST, meetingTitle: config.meetingTitle, speechLang: config.speechLang, mock: config.mock, agents: Object.fromEntries(Object.entries(AGENTS).map(([k, a]) => [k, a.name])) });
+    if (url === '/api/config') return send(res, 200, { hostName: HOST, meetingTitle: config.meetingTitle, speechLang: config.speechLang, showHostCaptions: config.showHostCaptions, mock: config.mock, agents: Object.fromEntries(Object.entries(AGENTS).map(([k, a]) => [k, a.name])) });
+    if (url === '/api/vocab') return send(res, 200, vocabulary());
     if (url === '/api/prefetch') return send(res, 200, { topics: await researcher.topics(), researchedAt: board.data.topicsAt, mock: config.mock, mail: board.data.inboxSource === 'real' ? 'connected' : 'demo' });
     if (url === '/api/board') return send(res, 200, board.data);
     if (url === '/api/research' && req.method === 'POST') return send(res, 200, { topics: await researcher.refresh(true) });

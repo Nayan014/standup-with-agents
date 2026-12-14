@@ -22,6 +22,8 @@ export const config = {
   hostName: env.HOST_NAME || file.hostName || 'Host',
   meetingTitle: file.meetingTitle || 'Morning standup',
   speechLang: env.SPEECH_LANG || file.speechLang || 'en-US',
+  showHostCaptions: file.showHostCaptions !== false,
+  vocabulary: Array.isArray(file.vocabulary) ? file.vocabulary : [], // words captions should always spell right     // false = don't show your own words on screen
   researchTopic: file.researchTopic || 'AI',
   researchEveryHours: Number(env.RESEARCH_EVERY_HOURS || file.researchEveryHours || 24),
   turnModel: env.TURN_MODEL || file.turnModel || 'sonnet',
@@ -31,5 +33,5 @@ export const config = {
   gmail: file.gmail || 'auto',                            // 'auto' = use your Claude Gmail connector if connected, 'off' = demo inbox
   mailCheckMinutes: Number(file.mailCheckMinutes || 15),
   mailMaxEmails: Number(file.mailMaxEmails || 8),
-  mock: env.MOCK === '1',
+  mock: env.MOCK === '1' || process.argv.includes('--demo'),
 };
