@@ -1,0 +1,10 @@
+{
+  "hostName": "Techno Ravan",
+  "meetingTitle": "Morning standup",
+  "speechLang": "en-IN",
+  "researchTopic": "AI",
+  "researchEveryHours": 24,
+  "turnModel": "sonnet",
+  "workModel": "sonnet",
+  "port": 3000
+}
