@@ -33,6 +33,23 @@ fetch('/api/config').then((r) => r.json()).then((c) => {
   $('#hostLabel').textContent = `${c.hostName} · Host`;
   for (const k of AGENT_KEYS) tile(k).querySelector('.label').textContent = NAMES[k];
 }).catch(() => {});
+// Your own logo (web/brand/logo.svg or .png, kept out of git) replaces the symbol on each avatar.
+(async () => {
+  for (const f of ['logo.svg', 'logo.png']) {
+    const r = await fetch(`/brand/${f}`, { method: 'HEAD' }).catch(() => null);
+    if (!r?.ok) continue;
+    document.querySelectorAll('svg.glyph').forEach((svg) => {
+      const img = document.createElement('img');
+      img.src = `/brand/${f}`; img.alt = ''; img.className = svg.getAttribute('class');
+      svg.replaceWith(img);
+    });
+    return;
+  }
+})();
+
+// Words captions should always get right (config.json "vocabulary", names, today's topics and inbox).
+const loadVocab = () => fetch('/api/vocab').then((r) => r.json()).then(Vocab.set).catch(() => {});
+loadVocab(); setInterval(loadVocab, 60e3);
 fetch('/api/prefetch').then((r) => r.json()).then(({ topics, researchedAt, mock, mail }) => {
   state.topics = topics;
   $('#joinMsg').textContent = `Researcher has ${topics.length} topics${researchedAt ? ` from ${ago(researchedAt)}` : ''}${mock ? ' (demo mode)' : ''}.${mail === 'demo' ? '' : ' Inbox connected.'} Ready.`;
@@ -72,6 +89,12 @@ const hideCaption = (ms = 900) => { clearTimeout(hideTimer); hideTimer = setTime
 
 // ---------- speaking: sentences are queued as they stream in ----------
 const pendingByAgent = {};
+// One sentence of this agent's is done (spoken, skipped or cut off). Never below zero,
+// so an interrupt can't leave a tile stuck highlighted.
+const sentenceDone = (agent) => {
+  pendingByAgent[agent] = Math.max(0, (pendingByAgent[agent] || 0) - 1);
+  if (!pendingByAgent[agent]) tile(agent).classList.remove('speaking');
+};
 const live = new Set();
 // Must run inside a click: unlocks Chrome's speech output for this page.
 function unlockSpeech() {
@@ -86,7 +109,7 @@ function speakSentence(agent, sentence) {
   pendingByAgent[agent] = (pendingByAgent[agent] || 0) + 1;
   const myEpoch = epoch;
   speechChain = speechChain.then(() => new Promise((done) => {
-    if (myEpoch !== epoch) { pendingByAgent[agent]--; return done(); } // interrupted before it started
+    if (myEpoch !== epoch) { sentenceDone(agent); return done(); } // interrupted before it started
     speaking++;
     const echo = { text: sentence.toLowerCase(), until: Infinity }; heard.push(echo);
     tile(agent).classList.remove('thinking'); tile(agent).classList.add('speaking');
@@ -99,7 +122,7 @@ function speakSentence(agent, sentence) {
     const finish = () => {
       if (finished) return; finished = true;
       clearInterval(timer); speaking--; echo.until = Date.now() + 1500;
-      if (--pendingByAgent[agent] === 0) tile(agent).classList.remove('speaking');
+      sentenceDone(agent);
       if (!speaking) hideCaption();
       done();
     };
@@ -156,11 +179,30 @@ function detectName(t) {
   if (/\b(strateg(ist|ists|ies|y|ic|is)|tragedist|strategist's)\b/.test(s)) return 'strategist';
   return null;
 }
+// Clean up what the speech engine heard before it goes on screen: fix the usual
+// mishearings of the team's names, capitalize, and end the sentence.
+const FIXES = [
+  [/\b(e-mail|e mail|a mail|i mail|imail|emil)\b/gi, 'Email'],
+  [/\b(re search(er)?|resourcer|resource r)\b/gi, 'Researcher'],
+  [/\b(aditor|editar|edit her|editer|editar)\b/gi, 'Editor'],
+  [/\b(tragedist|strategest|strategis)\b/gi, 'Strategist'],
+  [/\b(morning|hi|hey|hello|thanks|bye)(,?\s+)(tim|teem|teams)\b/gi, '$1$2team'],
+];
+const NAME_CASE = /\b(email|researcher|editor|strategist)\b(?=\s*[,!?.]|\s*$|\s+(what|how|can|could|please|tell|any|send|draft|give|your|you|thanks|thank))/gi;
+function tidy(t) {
+  for (const [re, to] of FIXES) t = t.replace(re, to);
+  t = t.replace(NAME_CASE, (n) => n[0].toUpperCase() + n.slice(1).toLowerCase()).replace(/\bi\b/g, 'I').trim();
+  if (!t) return t;
+  t = t[0].toUpperCase() + t.slice(1);
+  return /[.!?]$/.test(t) ? t : t + (/^(what|how|why|when|where|who|which|can|could|would|will|is|are|do|does|did|any|should)\b/i.test(t) ? '?' : '.');
+}
+
 // Just a name ("Email." / "Hey Researcher") with nothing after it: the rest is probably coming.
 const onlyName = (t) => detectName(t) && t.replace(/[^a-z\s-]/gi, '').trim().split(/\s+/).length <= 2;
 
 // ---------- speech recognition ----------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let phrasesUnsupported = false;
 function updateMic() {
   const want = joined && micOn; // stays on while agents talk, so the host can cut in
   if (!SR) return;
@@ -173,26 +215,39 @@ function startRec() {
   rec = new SR(); rec.lang = speechLang(); rec.interimResults = true;
   rec.continuous = true;   // keep listening between sentences: no gap where words get lost
   rec.maxAlternatives = 3; // look at the engine's other guesses when finding an agent's name
+  // Newer Chrome can be told which words to expect; older versions just ignore this.
+  if ('SpeechRecognitionPhrase' in window && !phrasesUnsupported) {
+    try { rec.phrases = Vocab.strongWords().slice(0, 100).map((w) => new SpeechRecognitionPhrase(w, 3)); } catch { phrasesUnsupported = true; }
+  }
   rec.onstart = () => { recRunning = true; $('#mic').classList.add('listening'); };
   rec.onend = () => { recRunning = false; $('#mic').classList.remove('listening'); setTimeout(updateMic, 50); };
-  rec.onerror = (e) => { if (e.error !== 'no-speech' && e.error !== 'aborted') console.warn('speech recognition:', e.error); };
+  rec.onerror = (e) => { if (e.error === 'phrases-not-supported') { phrasesUnsupported = true; return; } if (e.error !== 'no-speech' && e.error !== 'aborted') console.warn('speech recognition:', e.error); };
   rec.onresult = (e) => {
     // continuous mode: handle only results from resultIndex on; each final result is one utterance
     let text = '', final = false, alts = [];
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const r = e.results[i];
       text += r[0].transcript;
-      if (r.isFinal) { final = true; for (let j = 1; j < r.length; j++) alts.push(r[j].transcript); }
+      if (r.isFinal) { final = true; for (let j = 1; j < r.length; j++) alts.push(r[j].transcript.trim()); }
     }
     text = text.trim();
-    if (!text || isEcho(text)) return;                       // the mic heard an agent, not the host
-    if (busy() && words(text).length >= 2) interrupt();     // host talks over an agent: they stop
-    showCaption('host', text.split(/\s+/), Infinity);
+    if (!text) return;
+    // Voice-mode turn-taking: while the team talks, the mic only listens for "wait" / "stop".
+    // Everything else it hears then (the agents' own voices, people nearby) is ignored.
+    if (teamBusy()) {
+      if (STOP_WORDS.test(text)) { interrupt(); setStatus("Go ahead, I'm listening"); restartRec(); }
+      return;
+    }
+    if (Date.now() < quietUntil || isEcho(text)) return;   // tail of an agent's voice
+    if (final && e.results[e.results.length - 1][0].confidence > 0 && e.results[e.results.length - 1][0].confidence < 0.4) return; // faint background voice
+    if (final) text = Vocab.best([text, ...alts]);              // the guess with the most known words
+    text = Vocab.fix(text);                                      // "and tropic" -> "Anthropic"
+    if (cfg.showHostCaptions !== false) showCaption('host', (final ? tidy(text) : text).split(/\s+/), Infinity);
     if (final) {
-      hideCaption(600);
+      hideCaption(1600); // long enough to read the cleaned-up line
       // best guess missed the name but another guess has it: keep the best text, add the name
       if (!detectName(text)) { const n = alts.map(detectName).find(Boolean); if (n) text = `${NAMES[n]}, ${text}`; }
-      hostSaid(text);
+      hostSaid(tidy(text));
     }
   };
   try { rec.start(); } catch {}
@@ -201,6 +256,31 @@ function startRec() {
 // ---------- interruptions ----------
 const words = (t) => t.toLowerCase().match(/[a-z0-9']+/g) || [];
 const busy = () => speaking > 0 || turnAbort !== null;
+// The team has the floor: a reply is queued, being written, or being spoken.
+let pendingTurns = 0, quietUntil = 0;
+const teamBusy = () => busy() || pendingTurns > 0 || Object.values(pendingByAgent).some((n) => n > 0);
+const STOP_WORDS = /^\W*(wait|stop|hold on|hang on|one sec(ond)?|sorry|excuse me|ok(ay)? stop|pause)\b/i;
+const restartRec = () => { try { rec?.abort(); } catch {} }; // drop audio heard so far; onend restarts it
+
+// Watch who has the floor: show it, and flush the mic when it changes hands.
+let floorWasTeam = false;
+setInterval(() => {
+  if (!joined) return;
+  const team = teamBusy();
+  if (team === floorWasTeam) return;
+  floorWasTeam = team;
+  document.body.classList.toggle('team-talking', team);
+  if (team) setStatus(`Team is talking · say "wait" or ${TOUCH ? 'tap the call' : 'press Space'} to interrupt`);
+  else { quietUntil = Date.now() + 700; restartRec(); setStatus('Listening…'); }
+}, 150);
+// Phones have no Space key: tap the call (the host video or a teammate's tile) to interrupt.
+const TOUCH = matchMedia('(pointer: coarse)').matches;
+for (const el of document.querySelectorAll('#host, .agent')) el.addEventListener('click', () => { if (joined && teamBusy()) { interrupt(); setStatus("Go ahead, I'm listening"); restartRec(); } });
+document.addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' || /input|textarea/i.test(document.activeElement?.tagName) || !joined) return;
+  e.preventDefault();
+  if (teamBusy()) { interrupt(); setStatus("Go ahead, I'm listening"); restartRec(); }
+});
 // True when the mic picked up an agent's own voice from the speakers.
 // Only checked while an agent is talking or just finished; common words don't count,
 // so the host repeating an agent's phrase ("reply to the brand deal") is still heard.
@@ -213,7 +293,7 @@ function isEcho(text) {
   return w.filter((x) => pool.has(x)).length / w.length >= 0.8;
 }
 function interrupt() {
-  if (!busy()) return;
+  if (!teamBusy()) return;
   epoch++;
   turnAbort?.abort(); turnAbort = null;
   speechSynthesis.cancel();
@@ -228,13 +308,85 @@ function hostSaid(text) {
   if (!text) return;
   if (heldName) { clearTimeout(heldTimer); text = `${heldName} ${text}`; heldName = null; }
   else if (onlyName(text)) { heldName = text; heldTimer = setTimeout(() => { const t = heldName; heldName = null; queueTurn(t); }, NAME_WAIT_MS); return; }
+  if (handOver(text)) return;
+  if (isGreeting(text)) return greetRound(text);
+  if (isGoodbye(text)) return goodbye(text);
+  if (isThanks(text)) return thanks(text);
   if (isStandupStart(text)) return startStandup(text);
   queueTurn(text);
 }
 
 // "Let's start the standup" / "Morning team": each agent gives an update in turn, Strategist wraps up.
-const isStandupStart = (t) => /\b(start|begin|kick off|let'?s (start|begin|do))\b.{0,25}\b(stand ?-?up|meeting|updates?|call)\b/i.test(t)
-  || /^(good )?morning,? (team|everyone|guys|all)\b/i.test(t);
+const isStandupStart = (t) => /\b(start|begin|kick off|let'?s (start|begin|do))\b.{0,25}\b(stand ?-?up|meeting|updates?|call)\b/i.test(t);
+// "Good morning team", "Hi everyone", or just "Good morning" (unless it names one agent): everyone greets back.
+const isGreeting = (t) => /^\W*(hi|hello|hey|good\s+(morning|afternoon|evening)|morning)\b/i.test(t) && words(t).length <= 6
+  && (/\b(team|teams|tim|teem|everyone|everybody|guys|all|folks)\b/i.test(t) || /^\W*(hi|hello|hey)?\W*(good\s+)?(morning|afternoon|evening)?\W*$/i.test(t)) && !detectName(t);
+// Small talk, handled like people do: short, and only who it was meant for.
+const isGoodbye = (t) => words(t).length <= 10 && /\b(bye|goodbye|see (you|ya)|talk (to you )?later|catch you later|that'?s (all|it) for today|have a good (day|one))\b/i.test(t);
+const isThanks = (t) => words(t).length <= 8 && /^\W*(ok(ay)?\W*|great\W*|perfect\W*|awesome\W*|nice\W*|cool\W*)?(thanks|thank you|thx|cheers)\b/i.test(t);
+const TEAM_WORDS = /\b(team|teams|tim|everyone|everybody|guys|all|folks)\b/i;
+// Each teammate has their own way of saying it, and hears who went before, so nobody parrots.
+const shuffle = (a) => a.map((x) => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map((p) => p[1]);
+const DIFFERENT = "Teammates who already spoke this round used their own words: use different words from all of them, don't copy their phrasing.";
+function round(text, keys, ask, styles) {
+  say(NAMES.host, text);
+  const vibe = shuffle(styles);
+  keys.forEach((k, i) => queueTurn(`${ask} Your style this time: ${vibe[i % vibe.length]}. ${DIFFERENT} Nothing else.`, { agent: k, quiet: true, cancelable: true, depth: 99, live: true }));
+  floor = null; // nobody has the floor after small talk: the next question goes to whoever is named
+}
+// Where each teammate's name first appears, in order: "Thanks Email, over to the Researcher" -> email, researcher.
+const NAME_RE = {
+  email: /\b(e-?mails?|e mails?|a mail|i mail|imail|emil)\b/i,
+  researcher: /\b(research(er|ers)?|re search(er)?|searcher|resource?r)\b/i,
+  editor: /\b(edit(or|ors|er|ar)|aditor|editar|edit her)\b/i,
+  strategist: /\b(strateg(ist|ists|is)|tragedist)\b/i,
+};
+const namesInOrder = (t) => Object.entries(NAME_RE).map(([k, re]) => ({ k, i: t.search(re) })).filter((x) => x.i >= 0).sort((a, b) => a.i - b.i);
+const ACK = /\b(thanks|thank you|thx|cheers|great|perfect|awesome|got it)\b/i;
+const MOVE_ON = /\b(move on|moving on|next|let'?s continue|over to|your turn|go ahead)\b/i;
+const FILLER = new Set("let's lets let us move moving on to the over you your turn now go ahead next please and so ok okay alright right then with hey hi".split(' '));
+const justHandOver = (t) => words(t.replace(/\b(e-?mails?|research(er)?|editor|strategist)\b/gi, '')).every((w) => FILLER.has(w));
+
+// Talking like a person: thank one teammate and pass to another in one breath.
+// The first gets a two-word "Sure!", then the next one takes the floor.
+function handOver(text) {
+  if (!ACK.test(text) && !MOVE_ON.test(text)) return false;
+  const named = namesInOrder(text);
+  let from, to, rest;
+  if (named.length >= 2) { from = named[0].k; to = named[1].k; rest = text.slice(named[1].i); }
+  else if (named.length === 1 && MOVE_ON.test(text) && floor && floor !== named[0].k) { from = floor; to = named[0].k; rest = text.slice(named[0].i); }
+  else if (!named.length && MOVE_ON.test(text) && floor) { from = floor; to = STANDUP_ORDER[(STANDUP_ORDER.indexOf(from) + 1) % STANDUP_ORDER.length]; rest = ''; }
+  else return false;
+  if (from === to) return false;
+  say(NAMES.host, text);
+  if (ACK.test(text.slice(0, named[1]?.i ?? text.length)))
+    queueTurn(`${NAMES.host} thanked you and is moving on to ${NAMES[to]}. Reply in one to three words, like "Sure!" or "Anytime." Nothing else.`, { agent: from, quiet: true, cancelable: true, depth: 99 });
+  const ask = !rest || justHandOver(rest) ? `${NAMES.host} just handed the call to you. Give your quick update.` : rest;
+  queueTurn(ask, { agent: to, quiet: true, cancelable: true, live: true });
+  return true;
+}
+
+// Like a real call: one or two people answer for the room, not everyone.
+const oneOrTwo = () => shuffle(STANDUP_ORDER).slice(0, Math.random() < 0.5 ? 1 : 2);
+function goodbye(text) {
+  round(text, detectName(text) ? [detectName(text)] : oneOrTwo(),
+    `${NAMES.host} said "${text}" to end the call. Say bye back in one to four words.`,
+    ['a plain "Bye!"', 'something like "See ya"', 'something like "Later, have a good one"', 'something like "Take care"', 'something like "Cheers, bye"']);
+}
+function thanks(text) {
+  say(NAMES.host, text);
+  // Thanked by name, or the person you were talking to. "Thanks team": one of them answers for everyone.
+  const agent = detectName(text) || (!TEAM_WORDS.test(text) && floor) || STANDUP_ORDER[Math.floor(Math.random() * STANDUP_ORDER.length)];
+  const extra = Math.random() < 0.2 ? ' If one detail really matters, you may add it in a few words; otherwise don\'t.' : '';
+  queueTurn(`${NAMES.host} said "${text}". Acknowledge like a teammate in one to four words, like "Anytime!" or "You got it." Don't repeat or recap your task.${extra}`, { agent, quiet: true, depth: 99 });
+}
+
+// Like people joining a call: each says hello back, one after another. No updates until asked.
+function greetRound(text) {
+  round(text, oneOrTwo(),
+    `${NAMES.host} just said "${text}" to the whole team. Greet back like a teammate joining a call, one to five words. No update, no question.`,
+    ['short, like "Morning!"', 'casual, like "Hey hey"', 'warm, like "Good to see you"', 'upbeat, like "Hi! Ready when you are"', 'chill, like "Yo, morning"', 'friendly, saying the host\'s name']);
+}
 function startStandup(text) {
   say(NAMES.host, text);
   for (const k of STANDUP_ORDER) {
@@ -249,21 +401,23 @@ function startStandup(text) {
 // opts: agent (who answers), from (host or an agent key), quiet (don't log as host speech),
 // cancelable (skip if the host interrupted before it started), depth (hand-offs so far).
 function queueTurn(text, opts = {}) {
-  const { from = 'host', quiet = false, cancelable = false, depth = 0 } = opts;
+  const { from = 'host', quiet = false, cancelable = false, depth = 0, live = false } = opts;
   const agent = opts.agent || detectName(text) || floor || 'strategist';
   floor = agent;
   const textId = nextId;
   const prior = history.slice();
   if (!quiet) say(NAMES.host, text);
   const myEpoch = epoch;
+  pendingTurns++;
   turnChain = turnChain.then(() => {
     if (cancelable && myEpoch !== epoch) return;  // host cut in: drop the rest of the standup / hand-off
     tile(agent).classList.add('thinking');
-    return runTurn({ text, textId, agent, prior, from, depth });
+    // live: read the call as it is now, so a round's later speakers hear the earlier ones
+    return runTurn({ text, textId: live ? nextId : textId, agent, prior: live ? history.slice() : prior, from, depth });
   }).catch((e) => {
     if (e.name === 'AbortError') return;
     console.error('turn failed', e); setStatus('connection problem');
-  });
+  }).finally(() => { pendingTurns--; });
   if (!cancelable) tile(agent).classList.add('thinking');
 }
 
@@ -281,7 +435,13 @@ async function runTurn({ text, textId, agent, prior, from = 'host', depth = 0 })
     let i;
     while ((i = buf.indexOf('\n')) >= 0) {
       const msg = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
-      if (msg.agent && msg.agent !== speaker) { tile(speaker).classList.remove('thinking'); speaker = msg.agent; floor = speaker; tile(speaker).classList.add('thinking'); }
+      if (msg.agent && msg.agent !== speaker) {
+        // a second teammate picks up (e.g. Researcher sends, Editor confirms): close out the first one's line
+        if (unspoken.trim()) last = speakSentence(speaker, unspoken);
+        if (reply.trim()) say(NAMES[speaker], clean(reply).trim());
+        reply = ''; unspoken = '';
+        tile(speaker).classList.remove('thinking'); speaker = msg.agent; floor = speaker; tile(speaker).classList.add('thinking');
+      }
       if (msg.delta) {
         reply += msg.delta; unspoken += msg.delta;
         let m;

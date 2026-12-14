@@ -5,7 +5,7 @@ import path from 'node:path';
 
 // Dummy inbox: the Email agent works on this until you connect a real one.
 export const DUMMY_INBOX = [
-  { id: 1, from: 'Brand partnerships', subject: 'Collab proposal: AI tools campaign', urgent: true, unread: true, status: 'new' },
+  { id: 1, from: 'Brand partnerships', subject: 'Collab proposal: AI tools campaign', urgent: true, unread: true, status: 'reply drafted, waiting for your OK' },
   { id: 2, from: 'Editor Priya', subject: 'Thumbnails for last week are ready', urgent: false, unread: true, status: 'new' },
   { id: 3, from: 'Newsletter', subject: 'The Daily AI digest', urgent: false, unread: true, status: 'new' },
   { id: 4, from: 'Accountant', subject: 'Invoice question', urgent: false, unread: false, status: 'new' },
