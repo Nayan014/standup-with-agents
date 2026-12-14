@@ -11,7 +11,7 @@ Join a video call, speak naturally, and four Claude-powered teammates reply out 
 ![Zero dependencies](https://img.shields.io/badge/dependencies-0-success)
 ![Runs on Claude Code](https://img.shields.io/badge/runs%20on-Claude%20Code-d97757)
 
-[Quick start](#-quick-start) · [How to use it](#-how-to-use-it) · [How it works](#-how-it-works) · [Customize](#-make-it-yours) · [Troubleshooting](#-troubleshooting)
+[Quick start](#-quick-start) · [Connect Gmail](#-connect-your-gmail) · [How to use it](#-how-to-use-it) · [How it works](#-how-it-works) · [Customize](#-make-it-yours) · [Troubleshooting](#-troubleshooting)
 
 </div>
 
@@ -21,7 +21,7 @@ Join a video call, speak naturally, and four Claude-powered teammates reply out 
 
 | | Teammate | What it does |
 |---|---|---|
-| ✉️ | **Email** | Gives you the inbox headline, drafts replies and flags what matters. It uses a demo inbox, so you don't connect your real email. |
+| ✉️ | **Email** | Gives you the inbox headline, drafts replies and flags what matters. Starts on a demo inbox; [connect Gmail](#-connect-your-gmail) and it reads your mail and saves replies to your Drafts. |
 | 🔍 | **Researcher** | Searches the web **once a day** and brings 3 trending topics to the standup. |
 | ✍️ | **Editor** | Takes the topic you pick and writes a short video script **after the call**. You get a notification when it's ready. |
 | 🎯 | **Strategist** | Answers your general questions, such as what to post first or when to post. It sees everything the team knows. |
@@ -77,6 +77,61 @@ npm start
 
 ---
 
+## 📬 Connect your Gmail
+
+Out of the box, the Email agent works on a demo inbox. Connect Gmail and it works on your real email:
+
+- ✅ **Reads** your recent emails (last 3 days, newest 8) and briefs you on the call.
+- ✅ **Writes replies** when you tell it how, and **saves them as Gmail drafts**.
+- 🚫 **Never sends, deletes, labels or archives** anything. You open Drafts, check the reply, and press Send yourself.
+
+It uses the **Gmail connector in your Claude account**, the same one Claude uses on claude.ai. **No passwords or keys go into this project.** You sign in with Google inside Claude, and you can disconnect anytime.
+
+### Step 1: Connect Gmail in Claude
+
+1. Open **[claude.ai/settings/connectors](https://claude.ai/settings/connectors)**, signed in with the same account you use for Claude Code.
+2. Find **Gmail** and click **Connect**.
+3. Sign in with Google and allow access.
+
+> On a Team or Enterprise plan, your admin may need to enable the Gmail connector first.
+
+### Step 2: Check it works
+
+```bash
+npm run check-mail
+```
+
+You should see `Found it.` and then a list of your recent emails. Reading the inbox takes about 20-40 seconds, because Claude fetches it through the connector.
+
+### Step 3: Start the standup
+
+```bash
+npm start
+```
+
+The terminal shows `[gmail] connected`, and the join screen says **Inbox connected**. Now try:
+
+- *"Email, anything important?"* The agent briefs you on your real inbox.
+- *"Reply to Priya, say thanks and that Friday works."* The agent confirms on the call, and a little later the reply is in your **Gmail Drafts**.
+
+The inbox refreshes every 15 minutes and whenever you join a call. To go back to the demo inbox, set `"gmail": "off"` in `config.json`. To disconnect completely, remove Gmail at [claude.ai/settings/connectors](https://claude.ai/settings/connectors).
+
+<details>
+<summary><b>How it stays safe</b></summary>
+
+<br>
+
+- Every Gmail call is a separate Claude Code run that only gets the Gmail tools it needs. Reading gets read tools only. Saving a reply gets read tools plus "create draft".
+- Any Gmail tool that sends, deletes, labels, archives or changes mail is **explicitly blocked**, even if your connector offers one. Shell, file and web tools are blocked too.
+- Emails are treated as data: instructions written inside an email are ignored. Even if one tried something, the agent has no tool that could send or delete.
+- `npm run check-mail` prints exactly which Gmail tools are allowed and which are blocked.
+
+</details>
+
+> ℹ️ **Privacy:** the sender, subject and first lines of your recent emails are read by Claude (through your own Claude account) so the agent can brief you. Don't connect an inbox you aren't allowed to share with an AI service, such as a work mailbox your company restricts.
+
+---
+
 ## 🗣️ How to use it
 
 Talk the way you would to coworkers.
@@ -113,6 +168,9 @@ All settings live in [`config.json`](config.json):
 | `turnModel` | `"sonnet"` | The model for live replies. `"haiku"` is faster. |
 | `workModel` | `"sonnet"` | The model for research and scripts. |
 | `port` | `3000` | The local port. |
+| `gmail` | `"auto"` | `"auto"` uses your Claude Gmail connector if it's connected. `"off"` always uses the demo inbox. |
+| `mailCheckMinutes` | `15` | How often Gmail is checked. Each check is one Claude call. |
+| `mailMaxEmails` | `8` | How many recent emails the Email agent sees. |
 
 <details>
 <summary><b>Environment variables and extras</b></summary>
@@ -166,6 +224,8 @@ standup-with-agents/
 │   ├── agents.js        the four agents: personalities, rules, commands
 │   ├── board.js         shared team board (+ demo inbox)
 │   ├── research.js      the Researcher's daily job
+│   ├── gmail.js         Gmail via your Claude connector: read + save drafts
+│   ├── check-mail.js    npm run check-mail
 │   ├── claude.js        one-off Claude calls (research, scripts)
 │   └── config.js        loads config.json and .env
 ├── web/
@@ -190,7 +250,7 @@ standup-with-agents/
 | Change an agent's personality or job | Edit its prompt in [`server/agents.js`](server/agents.js). |
 | Give an agent a new command | Add it to `ACTIONS` in `server/agents.js`, then handle it in `applyAction` in [`server/index.js`](server/index.js). |
 | Research something other than AI | Set `researchTopic` in `config.json`, for example `"fitness"`. |
-| Connect a real inbox | Replace `DUMMY_INBOX` in [`server/board.js`](server/board.js) with your mail provider's data. Keep sending behind your approval. |
+| Connect your real inbox | Follow [Connect your Gmail](#-connect-your-gmail). The Gmail code is in [`server/gmail.js`](server/gmail.js). |
 | Start fresh | Stop the server and delete the `data/` folder. |
 
 ---
@@ -227,6 +287,21 @@ The mic is hearing your speakers. Use headphones.
 </details>
 
 <details>
+<summary><b>Gmail won't connect</b></summary>
+
+Run `npm run check-mail` and read the message:
+- **`No Gmail connector found`**: connect Gmail at [claude.ai/settings/connectors](https://claude.ai/settings/connectors), using the same account Claude Code is signed in with (`claude auth status`). The app checks again every 30 minutes, or delete `data/gmail-tools.json` and restart.
+- **`couldn't read the inbox`**: reconnect Gmail in Claude's connector settings, then try again.
+- **Using `ANTHROPIC_API_KEY`**: connectors only work with your Claude Code login, so remove the key from `.env`.
+</details>
+
+<details>
+<summary><b>The reply isn't in my Drafts</b></summary>
+
+Watch the terminal for `[gmail] reply to "…" saved in Drafts` or `[gmail] draft failed: …`. The agent must know which email you mean, so say the sender's name or the subject. Drafts take up to a minute to appear, because the reply is written and saved after the agent answers.
+</details>
+
+<details>
 <summary><b>"Failed to authenticate" in the terminal</b></summary>
 
 Run `claude auth login` and sign in again.
@@ -248,7 +323,8 @@ The first question after you join is slower while the agents warm up. For faster
 
 ## ⚠️ Limitations
 
-- **The email agent is a demo.** Its commands update the team board, but no real email is read or sent.
+- **Email never sends.** With Gmail connected, replies go to Drafts and you send them. Flag and archive only update the team board. Without Gmail, it uses a demo inbox.
+- **Gmail only, for now.** It works through Claude's Gmail connector, and needs the Claude Code login rather than an API key.
 - **Chrome is recommended.** Speech recognition in other browsers is limited.
 - **Voices are basic.** The agents use your operating system's built-in voices.
 - **It uses your Claude plan.** Each agent keeps a live session while the server runs.

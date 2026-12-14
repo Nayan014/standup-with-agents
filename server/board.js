@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 // Dummy inbox: the Email agent works on this until you connect a real one.
-const DUMMY_INBOX = [
+export const DUMMY_INBOX = [
   { id: 1, from: 'Brand partnerships', subject: 'Collab proposal: AI tools campaign', urgent: true, unread: true, status: 'new' },
   { id: 2, from: 'Editor Priya', subject: 'Thumbnails for last week are ready', urgent: false, unread: true, status: 'new' },
   { id: 3, from: 'Newsletter', subject: 'The Daily AI digest', urgent: false, unread: true, status: 'new' },
@@ -18,6 +18,8 @@ const empty = () => ({
   script: null,      // { topic, status: 'writing' | 'ready', text, at }
   tasks: [],         // [{ id, owner, title, due, priority, status, at }]
   inbox: DUMMY_INBOX,
+  inboxSource: 'demo', // 'demo' or 'real' (your connected mailbox)
+  inboxAt: null,
 });
 
 const ago = (iso) => {
@@ -42,7 +44,9 @@ export function createBoard(file) {
     digest() {
       const d = data;
       const topics = d.topics.length ? d.topics.map((t, i) => `  ${i + 1}. ${t.title} - ${t.hook}`).join('\n') : '  (not researched yet)';
-      const inbox = d.inbox.map((m) => `  - ${m.urgent ? '[urgent] ' : ''}${m.unread ? '[unread] ' : ''}${m.from}: ${m.subject}${m.status !== 'new' ? ` (${m.status})` : ''}`).join('\n');
+      const real = d.inboxSource === 'real';
+      const inbox = d.inbox.length ? d.inbox.map((m) => `  - ${m.urgent ? '[urgent] ' : ''}${m.unread ? '[unread] ' : ''}${m.from}: ${m.subject}${m.status !== 'new' ? ` (${m.status})` : ''}${real && m.snippet ? `\n      "${m.snippet.slice(0, 160)}"` : ''}`).join('\n') : '  (nothing new in the last few days)';
+      const inboxTitle = real ? `Inbox (${d.inboxAt ? `checked ${ago(d.inboxAt)}` : 'connected'}; from Gmail; replies are saved to Gmail Drafts for the host to send, never sent by you):` : 'Inbox:';
       const open = d.tasks.filter((t) => t.status !== 'done').slice(-8);
       const tasks = open.length ? open.map((t) => `  - ${t.owner}: ${t.title}${t.due ? ` (due ${t.due})` : ''}${t.priority ? ` [${t.priority}]` : ''}`).join('\n') : '  (none)';
       const script = !d.script ? 'not started' : d.script.status === 'ready' ? `ready, sent to the host (${d.script.topic})` : `being written (${d.script.topic})`;
@@ -51,7 +55,7 @@ Trending topics (researched ${ago(d.topicsAt)}):
 ${topics}
 Chosen topic for today: ${d.chosen?.title || 'not picked yet'}
 Script: ${script}
-Inbox:
+${inboxTitle}
 ${inbox}
 Open tasks:
 ${tasks}`;

@@ -17,6 +17,7 @@ try { file = JSON.parse(fs.readFileSync(path.join(ROOT, 'config.json'), 'utf8'))
 catch (e) { if (e.code !== 'ENOENT') throw new Error(`config.json is not valid JSON: ${e.message}`); }
 
 const env = process.env;
+
 export const config = {
   hostName: env.HOST_NAME || file.hostName || 'Host',
   meetingTitle: file.meetingTitle || 'Morning standup',
@@ -27,5 +28,8 @@ export const config = {
   workModel: env.WORK_MODEL || file.workModel || 'sonnet',
   port: Number(env.PORT || file.port || 3000),
   apiKey: env.ANTHROPIC_API_KEY || '',
+  gmail: file.gmail || 'auto',                            // 'auto' = use your Claude Gmail connector if connected, 'off' = demo inbox
+  mailCheckMinutes: Number(file.mailCheckMinutes || 15),
+  mailMaxEmails: Number(file.mailMaxEmails || 8),
   mock: env.MOCK === '1',
 };
