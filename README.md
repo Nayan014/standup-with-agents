@@ -11,7 +11,7 @@ A daily voice standup with your own team of Claude agents. You join a video-call
 
 The agents share a **team board**, so what one learns, all of them know. They can also **hand questions to each other** during the call. For example, the Strategist can ask the Researcher which topic is spiking.
 
-> Built with Claude Code by **Techno Ravan**. It runs on your own Claude login, with **no API key needed**.
+> Built with Claude Code by **Techno Ravan** ([YouTube](https://www.youtube.com/@techno_ravan) · [Instagram](https://www.instagram.com/techno_ravan/) · [TikTok](https://www.tiktok.com/@techno_ravan)). It runs on your own Claude login, with **no API key needed**.
 
 ---
 
@@ -150,6 +150,14 @@ Useful URLs while it runs:
 - **Chrome only.** Speech recognition is most reliable in Chrome.
 - **Basic voices.** The agents use your system's text-to-speech voices.
 - **Uses your Claude plan.** Every turn uses your Claude plan's usage. Each agent keeps one live Claude session while the server runs.
+
+## Follow Techno Ravan
+
+This project is from the Techno Ravan channel. Watch the video of how it was built, and get more AI builds:
+
+- YouTube: https://www.youtube.com/@techno_ravan
+- Instagram: https://www.instagram.com/techno_ravan/
+- TikTok: https://www.tiktok.com/@techno_ravan
 
 ## License
 
