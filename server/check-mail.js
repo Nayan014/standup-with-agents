@@ -1,24 +1,28 @@
-// npm run check-mail: tests your inbox connection without starting the meeting.
+// npm run check-mail: checks your Gmail connector without starting the meeting.
 import { config } from './config.js';
-import { fetchInbox } from './mail.js';
+import * as gmail from './gmail.js';
 
-const m = config.mail;
-if (!m) {
-  console.log('No inbox connected. Add MAIL_USER and MAIL_APP_PASSWORD to .env (see README: "Connect your real inbox").');
-  process.exit(1);
-}
-if (!m.host) {
-  console.log(`Don't know the IMAP server for ${m.user}. Add MAIL_IMAP_HOST to .env (your provider's help pages list it).`);
-  process.exit(1);
-}
-console.log(`Connecting to ${m.host}:${m.port} as ${m.user} ...`);
+if (config.apiKey) { console.log('The Gmail connector needs your Claude Code login. Remove ANTHROPIC_API_KEY from .env.'); process.exit(1); }
+console.log('Looking for a Gmail connector in your Claude account…');
 try {
-  const mails = await fetchInbox(m, { max: config.mailMaxEmails });
+  const t = await gmail.discover({ fresh: true });
+  if (!t.found) {
+    console.log(`\nNo Gmail connector found. Connect it:
+  1. Open https://claude.ai/settings/connectors
+  2. Find Gmail, click Connect, and sign in with Google.
+  3. Run npm run check-mail again.`);
+    process.exit(1);
+  }
+  console.log(`Found it. Allowed: ${[...t.read, ...t.draft].map((n) => n.split('__').pop()).join(', ')}`);
+  if (t.blocked.length) console.log(`Blocked (never used): ${t.blocked.map((n) => n.split('__').pop()).join(', ')}`);
+  if (!t.draft.length) console.log("Note: this connector can't create drafts, so the Email agent can read but not save replies.");
+  console.log('\nReading your inbox (takes ~20-40 s)…');
+  const mails = await gmail.fetchInbox({ max: config.mailMaxEmails });
   console.log(`Connected. ${mails.length} email(s) from the last 3 days:\n`);
   for (const x of mails) console.log(`  ${x.unread ? '•' : ' '} ${x.from}: ${x.subject}`);
-  console.log('\nThe Email agent will use these. Nothing was marked as read.');
+  console.log('\nThe Email agent will use these. Nothing in your mailbox was changed.');
   process.exit(0);
 } catch (e) {
-  console.log(`Could not connect: ${e.message}`);
+  console.log(`Could not reach Gmail: ${e.message.split('\n')[0]}`);
   process.exit(1);
 }

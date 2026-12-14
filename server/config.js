@@ -18,21 +18,6 @@ catch (e) { if (e.code !== 'ENOENT') throw new Error(`config.json is not valid J
 
 const env = process.env;
 
-// IMAP servers for common providers, guessed from your address. Set MAIL_IMAP_HOST for any other.
-const IMAP_HOSTS = {
-  'gmail.com': 'imap.gmail.com', 'googlemail.com': 'imap.gmail.com',
-  'yahoo.com': 'imap.mail.yahoo.com', 'ymail.com': 'imap.mail.yahoo.com',
-  'icloud.com': 'imap.mail.me.com', 'me.com': 'imap.mail.me.com', 'mac.com': 'imap.mail.me.com',
-  'zoho.com': 'imap.zoho.com', 'zohomail.com': 'imap.zoho.com',
-  'fastmail.com': 'imap.fastmail.com', 'aol.com': 'imap.aol.com', 'gmx.com': 'imap.gmx.com',
-};
-const mailUser = env.MAIL_USER || '';
-const mail = mailUser && env.MAIL_APP_PASSWORD ? {
-  user: mailUser,
-  pass: env.MAIL_APP_PASSWORD.replace(/\s+/g, ''), // Google shows app passwords with spaces
-  host: env.MAIL_IMAP_HOST || IMAP_HOSTS[mailUser.split('@')[1]?.toLowerCase()] || null,
-  port: Number(env.MAIL_IMAP_PORT || 993),
-} : null;
 export const config = {
   hostName: env.HOST_NAME || file.hostName || 'Host',
   meetingTitle: file.meetingTitle || 'Morning standup',
@@ -43,8 +28,8 @@ export const config = {
   workModel: env.WORK_MODEL || file.workModel || 'sonnet',
   port: Number(env.PORT || file.port || 3000),
   apiKey: env.ANTHROPIC_API_KEY || '',
-  mail,                                                   // null = demo inbox
-  mailCheckMinutes: Number(file.mailCheckMinutes || 5),
+  gmail: file.gmail || 'auto',                            // 'auto' = use your Claude Gmail connector if connected, 'off' = demo inbox
+  mailCheckMinutes: Number(file.mailCheckMinutes || 15),
   mailMaxEmails: Number(file.mailMaxEmails || 8),
   mock: env.MOCK === '1',
 };

@@ -7,6 +7,7 @@
   "turnModel": "sonnet",
   "workModel": "sonnet",
   "port": 3000,
-  "mailCheckMinutes": 5,
+  "gmail": "auto",
+  "mailCheckMinutes": 15,
   "mailMaxEmails": 8
 }

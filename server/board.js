@@ -46,7 +46,7 @@ export function createBoard(file) {
       const topics = d.topics.length ? d.topics.map((t, i) => `  ${i + 1}. ${t.title} - ${t.hook}`).join('\n') : '  (not researched yet)';
       const real = d.inboxSource === 'real';
       const inbox = d.inbox.length ? d.inbox.map((m) => `  - ${m.urgent ? '[urgent] ' : ''}${m.unread ? '[unread] ' : ''}${m.from}: ${m.subject}${m.status !== 'new' ? ` (${m.status})` : ''}${real && m.snippet ? `\n      "${m.snippet.slice(0, 160)}"` : ''}`).join('\n') : '  (nothing new in the last few days)';
-      const inboxTitle = real ? `Inbox (${d.inboxAt ? `checked ${ago(d.inboxAt)}` : 'connected'}; replies are saved to Drafts for the host to send, never sent by you):` : 'Inbox:';
+      const inboxTitle = real ? `Inbox (${d.inboxAt ? `checked ${ago(d.inboxAt)}` : 'connected'}; from Gmail; replies are saved to Gmail Drafts for the host to send, never sent by you):` : 'Inbox:';
       const open = d.tasks.filter((t) => t.status !== 'done').slice(-8);
       const tasks = open.length ? open.map((t) => `  - ${t.owner}: ${t.title}${t.due ? ` (due ${t.due})` : ''}${t.priority ? ` [${t.priority}]` : ''}`).join('\n') : '  (none)';
       const script = !d.script ? 'not started' : d.script.status === 'ready' ? `ready, sent to the host (${d.script.topic})` : `being written (${d.script.topic})`;

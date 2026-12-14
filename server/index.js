@@ -4,7 +4,7 @@ import path from 'node:path';
 import { config, ROOT } from './config.js';
 import { ask, firstJson } from './claude.js';
 import { createBoard, DUMMY_INBOX } from './board.js';
-import { fetchInbox, saveDraft } from './mail.js';
+import * as gmail from './gmail.js';
 import { createResearcher } from './research.js';
 import { buildAgents, ACTIONS, mockReply, mockScript } from './agents.js';
 import { AgentSession } from './session.js';
@@ -16,29 +16,37 @@ const board = createBoard(path.join(ROOT, 'data', 'board.json'));
 const researcher = createResearcher({ board, topic: config.researchTopic, everyHours: config.researchEveryHours, mock: config.mock });
 const USE_SESSIONS = !config.mock && !config.apiKey;
 
-// ---- Real inbox (optional): read recent mail, save replies to Drafts. Never sends. ----
-const MAIL = !config.mock && config.mail?.host ? config.mail : null;
-if (config.mail && !config.mail.host) console.warn(`[mail] Don't know the IMAP server for ${config.mail.user}. Set MAIL_IMAP_HOST in .env. Using the demo inbox.`);
-if (!MAIL && board.data.inboxSource === 'real') board.update((d) => { d.inbox = DUMMY_INBOX; d.inboxSource = 'demo'; d.inboxAt = null; });
+// ---- Real inbox (optional): your Gmail connector in Claude. Reads mail, saves drafts, never sends. ----
+const GMAIL = !config.mock && !config.apiKey && config.gmail !== 'off';
+let gmailOn = false;
 
 let syncing = null;
 function syncInbox() {
-  if (!MAIL) return Promise.resolve();
-  syncing ||= fetchInbox(MAIL, { max: config.mailMaxEmails }).then((msgs) => {
+  if (!GMAIL) return Promise.resolve();
+  syncing ||= gmail.fetchInbox({ max: config.mailMaxEmails }).then((msgs) => {
+    if (!msgs) {
+      if (gmailOn || board.data.inboxSource === 'real') console.log('[gmail] connector not found any more: back to the demo inbox');
+      gmailOn = false;
+      if (board.data.inboxSource === 'real') board.update((d) => { d.inbox = DUMMY_INBOX; d.inboxSource = 'demo'; d.inboxAt = null; });
+      return;
+    }
+    if (!gmailOn) console.log(`[gmail] connected: ${msgs.length} recent email(s). Read + drafts only, never sends.`);
+    gmailOn = true;
     board.update((d) => {
       const old = d.inboxSource === 'real' ? new Map(d.inbox.map((m) => [m.id, m])) : new Map();
       d.inbox = msgs.map((m) => ({ ...m, urgent: false, status: old.get(m.id)?.status || 'new' }));
       d.inboxSource = 'real'; d.inboxAt = new Date().toISOString();
     });
-  }).catch((e) => console.error('[mail] inbox check failed:', e.message)).finally(() => { syncing = null; });
+  }).catch((e) => console.error('[gmail] inbox check failed:', e.message.split('\n')[0])).finally(() => { syncing = null; });
   return syncing;
 }
+if (!GMAIL && board.data.inboxSource === 'real') board.update((d) => { d.inbox = DUMMY_INBOX; d.inboxSource = 'demo'; d.inboxAt = null; });
 
 const setMailStatus = (id, status) => board.update((d) => { const m = d.inbox.find((x) => x.id === id); if (m) m.status = status; });
 
 // The agent only says "I'll draft it" on the call; the actual reply is written here, after, and saved to Drafts.
 async function writeDraft(m, args) {
-  if (!m) return console.warn('[mail] draft: no email matched', JSON.stringify(args));
+  if (!m) return console.warn('[gmail] draft: no email matched', JSON.stringify(args));
   setMailStatus(m.id, 'writing reply');
   try {
     const wants = [].concat(args.points || args.note || args.gist || args.message || 'reply politely').join('; ');
@@ -47,12 +55,12 @@ async function writeDraft(m, args) {
       user: `Email from ${m.from} <${m.fromAddr}>\nSubject: ${m.subject}\n\n${m.snippet || '(no text)'}\n\n${HOST} wants the reply to: ${wants}`,
       maxTokens: 600,
     });
-    const box = await saveDraft(MAIL, { to: m.fromAddr, subject: m.subject, body: body.trim(), inReplyTo: m.messageId });
-    setMailStatus(m.id, 'reply saved in Drafts');
-    console.log(`[mail] reply to "${m.subject}" saved in ${box}`);
+    await gmail.saveDraft(m, body.trim());
+    setMailStatus(m.id, 'reply saved in Gmail Drafts');
+    console.log(`[gmail] reply to "${m.subject}" saved in Drafts`);
   } catch (e) {
     setMailStatus(m.id, 'draft failed');
-    console.error('[mail] draft failed:', e.message);
+    console.error('[gmail] draft failed:', e.message.split('\n')[0]);
   }
 }
 
@@ -108,7 +116,7 @@ function applyAction(agent, a, said) {
       case 'email.draft_reply':
       case 'email.send_reply': {
         const m = mail();
-        if (MAIL) { draftFor = m || null; if (a.type === 'send_reply') console.log('[mail] sending is off: saving a draft instead'); break; }
+        if (gmailOn) { draftFor = m || null; if (a.type === 'send_reply') console.log('[gmail] sending is off: saving a draft instead'); break; }
         if (a.type === 'send_reply') { if (m) { m.status = 'replied'; m.unread = false; } break; }
         if (m) { m.status = 'reply drafted'; m.unread = false; }
         task('email', `Reply to ${args.to || m?.from || 'email'} drafted, waiting for ${HOST}'s review`); break;
@@ -231,7 +239,7 @@ http.createServer(async (req, res) => {
   const url = req.url.split('?')[0];
   try {
     if (url === '/api/config') return send(res, 200, { hostName: HOST, meetingTitle: config.meetingTitle, speechLang: config.speechLang, mock: config.mock, agents: Object.fromEntries(Object.entries(AGENTS).map(([k, a]) => [k, a.name])) });
-    if (url === '/api/prefetch') return send(res, 200, { topics: await researcher.topics(), researchedAt: board.data.topicsAt, mock: config.mock, mail: board.data.inboxSource === 'real' ? 'connected' : MAIL ? 'connecting' : 'demo' });
+    if (url === '/api/prefetch') return send(res, 200, { topics: await researcher.topics(), researchedAt: board.data.topicsAt, mock: config.mock, mail: board.data.inboxSource === 'real' ? 'connected' : 'demo' });
     if (url === '/api/board') return send(res, 200, board.data);
     if (url === '/api/research' && req.method === 'POST') return send(res, 200, { topics: await researcher.refresh(true) });
     if (url === '/api/join' && req.method === 'POST') { startMeeting((await readBody(req)).meeting); return send(res, 200, { ok: true }); }
@@ -254,8 +262,8 @@ http.createServer(async (req, res) => {
   const mode = config.mock ? 'demo mode, no Claude calls' : config.apiKey ? 'live via API key' : `live via your Claude Code login (${config.turnModel}, low effort)`;
   console.log(`\n  ${config.meetingTitle} is ready: http://localhost:${config.port}   [${mode}]\n`);
   researcher.start(); // daily research runs in the background
-  if (MAIL) {
-    console.log(`  Inbox: ${MAIL.user} (read + save drafts, never sends)\n`);
+  if (GMAIL) {
+    console.log('  [gmail] looking for a Gmail connector in your Claude account…');
     syncInbox();
     setInterval(syncInbox, config.mailCheckMinutes * 60e3).unref();
   }
